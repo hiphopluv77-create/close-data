@@ -1,0 +1,53 @@
+# 평일마다 종가 파일을 만들어 GitHub Pages에 올린다.
+# 인증키는 이 저장소의 비밀 값(Settings > Secrets and variables > Actions)에만 있고, 파일을 만드는 한 단계에만 건네준다.
+name: 종가
+
+on:
+  schedule: # UTC로 적는다. 한국 시간 평일 13:40, 17:20. 정각에는 밀리기 쉬워서 피했고, 한 번 건너뛰어도 되게 두 번 돈다
+    - cron: '40 4 * * 1-5'
+    - cron: '20 8 * * 1-5'
+  workflow_dispatch: # Actions 화면에서 직접 돌리기
+
+permissions: {}
+
+concurrency:
+  group: close
+  cancel-in-progress: false
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # 실패하면 여기서 멈춘다. 전에 올린 파일은 그대로 남고, GitHub이 저장소 주인에게 메일을 보낸다
+      - name: 종가 파일 만들기
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: node make-close.js site/close.json
+      # 다음 날 견줄 파일을 남긴다. 60일 동안 바뀐 것이 없으면 GitHub이 자동 실행을 끄는 것도 막아 준다
+      - name: 저장소에 남기기
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add site/close.json
+          git diff --cached --quiet || git commit -q -m '종가 파일'
+          git push -q
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+  deploy:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
